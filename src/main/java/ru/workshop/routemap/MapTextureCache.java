@@ -15,24 +15,16 @@ public class MapTextureCache {
     private static Identifier textureId;
     private static boolean dirty = true;
 
-    // Размер кэша (1024x1024 блока вокруг центра)
     private static final int SIZE = 1024;
     private static final int HALF = SIZE / 2;
-    private static int centerX = 0;
-    private static int centerZ = 0;
+    private static int centerGX = Integer.MIN_VALUE;
+    private static int centerGZ = Integer.MIN_VALUE;
 
-    /**
-     * Вызывай этот метод каждый раз, когда сканер записывает новые блоки в TerrainData
-     */
     public static void markDirty() {
         dirty = true;
     }
 
-    /**
-     * Перерисовывает картинку в памяти только если появились новые блоки
-     * @param terrainColors Карта координат (packed long BlockPos или ключ) -> RGB цвет блока
-     */
-    public static void updateTexture(int playerX, int playerZ, Map<Long, Integer> terrainColors) {
+    public static void updateTexture(int viewCenterX, int viewCenterZ) {
         if (texture == null) {
             image = new NativeImage(SIZE, SIZE, true);
             texture = new NativeImageBackedTexture(image);
@@ -41,60 +33,69 @@ public class MapTextureCache {
             dirty = true;
         }
 
-        // Если игрок ушел далеко от центра кэша — сдвигаем центр и перерисовываем
-        if (Math.abs(playerX - centerX) > 256 || Math.abs(playerZ - centerZ) > 256) {
-            centerX = playerX;
-            centerZ = playerZ;
+        int targetGX = viewCenterX >> 1;
+        int targetGZ = viewCenterZ >> 1;
+
+        if (centerGX == Integer.MIN_VALUE || Math.abs(targetGX - centerGX) > 256 || Math.abs(targetGZ - centerGZ) > 256) {
+            centerGX = targetGX;
+            centerGZ = targetGZ;
             dirty = true;
         }
 
         if (!dirty) return;
 
-        // Очищаем картинку (прозрачный фон)
         image.fillRect(0, 0, SIZE, SIZE, 0x00000000);
 
-        for (Map.Entry<Long, Integer> entry : terrainColors.entrySet()) {
-            long packedPos = entry.getKey();
-            // Распаковка координат X и Z (стандартный формат: X в старших 32 битах, Z в младших)
-            int bx = (int) (packedPos >> 32);
-            int bz = (int) packedPos;
+        for (Map.Entry<Long, Integer> entry : MapStorage.terrain.entrySet()) {
+            long key = entry.getKey();
+            int gx = (int) (key >> 32);
+            int gz = (int) key;
 
-            int px = (bx - centerX) + HALF;
-            int pz = (bz - centerZ) + HALF;
+            int px = (gx - centerGX) + HALF;
+            int pz = (gz - centerGZ) + HALF;
 
             if (px >= 0 && px < SIZE && pz >= 0 && pz < SIZE) {
-                int rgb = entry.getValue();
-                // NativeImage использует формат ABGR (Alpha, Blue, Green, Red)
-                int r = (rgb >> 16) & 0xFF;
-                int g = (rgb >> 8) & 0xFF;
-                int b = rgb & 0xFF;
-                int abgr = (0xFF << 24) | (b << 16) | (g << 8) | r;
+                int val = entry.getValue();
+                int y = (val >> 24) & 0xFF;
+                int r = (val >> 16) & 0xFF;
+                int g = (val >> 8) & 0xFF;
+                int b = val & 0xFF;
 
+                Integer northVal = MapStorage.terrain.get(MapStorage.packGrid(gx, gz - 1));
+                float shade = 1.0f;
+                if (northVal != null) {
+                    int ny = (northVal >> 24) & 0xFF;
+                    if (y > ny) shade = 1.15f;
+                    else if (y < ny) shade = 0.82f;
+                }
+
+                r = Math.min(255, (int) (r * shade));
+                g = Math.min(255, (int) (g * shade));
+                b = Math.min(255, (int) (b * shade));
+
+                int abgr = (0xFF << 24) | (b << 16) | (g << 8) | r;
                 image.setColorArgb(px, pz, abgr);
             }
         }
 
-        // Загружаем готовую картинку в видеокарту за 1 операцию
         texture.upload();
         dirty = false;
     }
 
-    /**
-     * Быстрая отрисовка всей карты одним вызовом на экране FullMapScreen
-     */
-    public static void drawMap(DrawContext context, int screenCenterX, int screenCenterY, int mapCenterX, int mapCenterZ, float zoom) {
+    public static void drawMap(DrawContext ctx, int midX, int midY, int mapRight, int height, double viewCenterX, double viewCenterZ, double zoom) {
         if (textureId == null) return;
 
-        context.getMatrices().push();
-        context.getMatrices().translate(screenCenterX, screenCenterY, 0);
-        context.getMatrices().scale(zoom, zoom, 1.0f);
+        ctx.enableScissor(0, 36, mapRight, height - 20);
+        ctx.getMatrices().push();
+        ctx.getMatrices().translate(midX, midY, 0);
+        float scale = (float) (zoom * 2.0);
+        ctx.getMatrices().scale(scale, scale, 1.0f);
 
-        int drawX = (centerX - mapCenterX) - HALF;
-        int drawY = (centerZ - mapCenterZ) - HALF;
+        float drawX = (float) ((centerGX * 2.0 - viewCenterX) / 2.0 - HALF);
+        float drawY = (float) ((centerGZ * 2.0 - viewCenterZ) / 2.0 - HALF);
 
-        // В 1.21.11 используется RenderLayer::getGuiTextured для отрисовки GUI-текстур
-        context.drawTexture(RenderLayer::getGuiTextured, textureId, drawX, drawY, 0, 0, SIZE, SIZE, SIZE, SIZE);
-
-        context.getMatrices().pop();
+        ctx.drawTexture(RenderLayer::getGuiTextured, textureId, (int) drawX, (int) drawY, 0, 0, SIZE, SIZE, SIZE, SIZE);
+        ctx.getMatrices().pop();
+        ctx.disableScissor();
     }
 }
