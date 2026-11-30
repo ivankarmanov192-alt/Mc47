@@ -26,6 +26,7 @@ public class MapStorage {
         public List<Waypoint> marks = new ArrayList<>();
         public HudConfig config = new HudConfig();
     }
+MapTextureCache.markDirty();
 
     public static class HudConfig {
         // Позиции элементов в процентах экрана (0.0 .. 1.0), чтобы работало при любом разрешении
