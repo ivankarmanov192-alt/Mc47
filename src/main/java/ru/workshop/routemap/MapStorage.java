@@ -26,16 +26,14 @@ public class MapStorage {
         public List<Waypoint> marks = new ArrayList<>();
         public HudConfig config = new HudConfig();
     }
-MapTextureCache.markDirty();
 
     public static class HudConfig {
-        // Позиции элементов в процентах экрана (0.0 .. 1.0), чтобы работало при любом разрешении
         public float badgeX = 0.50f;
-        public float badgeY = 0.08f; // По центру под серверным компасом, не мешает полоске HP слева
+        public float badgeY = 0.08f;
         public float backX = 0.50f;
         public float backY = 0.82f;
-        public int themeIndex = 0;   // 0=Золотой, 1=Бирюзовый, 2=Зелёный, 3=Красный, 4=Фиолетовый, 5=Белый
-        public boolean smoothAnim = false; // По умолчанию выключено, без "резиновой" задержки
+        public int themeIndex = 0;
+        public boolean smoothAnim = false;
         public boolean showBadge = true;
     }
 
@@ -84,6 +82,7 @@ MapTextureCache.markDirty();
                         terrain.put(Long.parseLong(e.getKey()), e.getValue());
                     }
                 }
+                MapTextureCache.markDirty();
             }
         } catch (Exception e) {
             e.printStackTrace();
