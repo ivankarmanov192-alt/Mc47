@@ -27,7 +27,7 @@ public class MapTextureCache {
     public static void updateTexture(int viewCenterX, int viewCenterZ) {
         if (texture == null) {
             image = new NativeImage(SIZE, SIZE, true);
-            texture = new NativeImageBackedTexture(image);
+            texture = new NativeImageBackedTexture(() -> "routemap_terrain", image);
             textureId = Identifier.of("routemap", "dynamic_terrain_map");
             MinecraftClient.getInstance().getTextureManager().registerTexture(textureId, texture);
             dirty = true;
@@ -85,17 +85,13 @@ public class MapTextureCache {
     public static void drawMap(DrawContext ctx, int midX, int midY, int mapRight, int height, double viewCenterX, double viewCenterZ, double zoom) {
         if (textureId == null) return;
 
-        ctx.enableScissor(0, 36, mapRight, height - 20);
-        ctx.getMatrices().push();
-        ctx.getMatrices().translate(midX, midY, 0);
         float scale = (float) (zoom * 2.0);
-        ctx.getMatrices().scale(scale, scale, 1.0f);
+        int drawX = (int) Math.round(midX + ((centerGX - HALF) * 2.0 - viewCenterX) * zoom);
+        int drawY = (int) Math.round(midY + ((centerGZ - HALF) * 2.0 - viewCenterZ) * zoom);
+        int drawSize = (int) Math.round(SIZE * scale);
 
-        float drawX = (float) ((centerGX * 2.0 - viewCenterX) / 2.0 - HALF);
-        float drawY = (float) ((centerGZ * 2.0 - viewCenterZ) / 2.0 - HALF);
-
-        ctx.drawTexture(RenderLayer::getGuiTextured, textureId, (int) drawX, (int) drawY, 0, 0, SIZE, SIZE, SIZE, SIZE);
-        ctx.getMatrices().pop();
+        ctx.enableScissor(0, 36, mapRight, height - 20);
+        ctx.drawTexture(net.minecraft.client.gl.RenderPipelines.GUI_TEXTURED, textureId, drawX, drawY, 0.0f, 0.0f, drawSize, drawSize, drawSize, drawSize);
         ctx.disableScissor();
     }
 }
