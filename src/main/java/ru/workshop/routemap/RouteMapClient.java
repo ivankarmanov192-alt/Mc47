@@ -213,7 +213,7 @@ if (finishedBannerTicks > 0) {
 finishedBannerTicks--;
 }
 while (openMapKey.wasPressed()) {
-scanTerrain(client, 64); // Принудительно догружаем рельеф вокруг при открытии карты
+scanTerrain(client, 64);
 client.setScreen(new FullMapScreen());
 }
 while (addMarkKey.wasPressed()) {
@@ -227,7 +227,6 @@ while (settingsKey.wasPressed()) {
 client.setScreen(new HudSettingsScreen(null));
 }
 checkOpenedContainer(client);
-// Если произошёл телепорт на вилке (> 60 блоков), сбрасываем счётчик и сразу сканируем
 double px = client.player.getX();
 double pz = client.player.getZ();
 if (!Double.isNaN(lastScanX) && Math.hypot(px - lastScanX, pz - lastScanZ) > 60) {
@@ -349,7 +348,6 @@ for (int dx = -radius; dx <= radius; dx += 2) {
 for (int dz = -radius; dz <= radius; dz += 2) {
 int wx = (px + dx) & ~1;
 int wz = (pz + dz) & ~1;
-// Проверяем, что чанк реально прогружен сервером после телепорта!
 if (!world.isChunkLoaded(wx >> 4, wz >> 4)) continue;
 int topY = world.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, wx, wz) - 1;
 if (topY <= world.getBottomY()) continue;
@@ -365,6 +363,7 @@ Integer old = MapStorage.terrain.get(key);
 if (old == null || old != packedVal) {
 MapStorage.terrain.put(key, packedVal);
 terrainDirty = true;
+MapTextureCache.markDirty();
 }
 }
 }
@@ -429,7 +428,7 @@ int cy = height / 2;
 MapStorage.HudConfig cfg = MapStorage.data.config;
 int themeFull = 0xFF000000 | getThemeRgb();
 String themeName = THEME_NAMES[Math.abs(cfg.themeIndex) % THEME_NAMES.length];
-setButtons = new SetBtn[] {
+setButtons = new SetBtn[]{
 new SetBtn(cx - 115, cy - 35, 230, 22, "Цвет элементов: " + themeName, themeFull, () -> {
 cfg.themeIndex = (cfg.themeIndex + 1) % THEME_NAMES.length;
 MapStorage.save();
@@ -595,7 +594,7 @@ int recColor = (recordMode == 2) ? 0xFF4ADE80 : (recordMode == 1 ? 0xFFFACC15 : 
 MapStorage.Waypoint target = getCurrentRunTarget();
 String runLabel = (target == null) ? "Запустить маршрут" : "★ " + target.name;
 int runColor = (target != null) ? themeFull : 0xFFE2E8F0;
-topNavButtons = new NavButton[] {
+topNavButtons = new NavButton[]{
 new NavButton(10, y, 20, h, "+", 0xFF38BDF8, () -> zoom = Math.min(8.0, zoom * 1.4)),
 new NavButton(33, y, 20, h, "-", 0xFF38BDF8, () -> zoom = Math.max(0.25, zoom / 1.4)),
 new NavButton(56, y, 20, h, "Я", 0xFFEF4444, () -> {
@@ -757,38 +756,8 @@ int sidebarW = showSidebar ? 155 : 0;
 int mapRight = width - sidebarW;
 int midX = mapRight / 2;
 int midY = height / 2;
-int minGX = (int) Math.floor((centerX - midX / zoom) / 2.0) - 1;
-int maxGX = (int) Math.ceil((centerX + (mapRight - midX) / zoom) / 2.0) + 1;
-int minGZ = (int) Math.floor((centerZ - (midY - 36) / zoom) / 2.0) - 1;
-int maxGZ = (int) Math.ceil((centerZ + (midY - 20) / zoom) / 2.0) + 1;
-for (int gx = minGX; gx <= maxGX; gx++) {
-int sx1 = (int) Math.floor(midX + (gx * 2 - centerX) * zoom);
-int sx2 = (int) Math.ceil(midX + ((gx + 1) * 2 - centerX) * zoom);
-if (sx2 <= 0 || sx1 >= mapRight) continue;
-for (int gz = minGZ; gz <= maxGZ; gz++) {
-Integer val = MapStorage.terrain.get(MapStorage.packGrid(gx, gz));
-if (val == null) continue;
-int sy1 = (int) Math.floor(midY + (gz * 2 - centerZ) * zoom);
-int sy2 = (int) Math.ceil(midY + ((gz + 1) * 2 - centerZ) * zoom);
-if (sy2 <= 36 || sy1 >= height - 20) continue;
-int y = (val >> 24) & 0xFF;
-int r = (val >> 16) & 0xFF;
-int g = (val >> 8) & 0xFF;
-int b = val & 0xFF;
-Integer northVal = MapStorage.terrain.get(MapStorage.packGrid(gx, gz - 1));
-float shade = 1.0f;
-if (northVal != null) {
-int ny = (northVal >> 24) & 0xFF;
-if (y > ny) shade = 1.15f;
-else if (y < ny) shade = 0.82f;
-}
-r = Math.min(255, (int) (r * shade));
-g = Math.min(255, (int) (g * shade));
-b = Math.min(255, (int) (b * shade));
-int argb = 0xFF000000 | (r << 16) | (g << 8) | b;
-ctx.fill(Math.max(0, sx1), Math.max(36, sy1), Math.min(mapRight, Math.max(sx1 + 1, sx2)), Math.min(height - 20, Math.max(sy1 + 1, sy2)), argb);
-}
-}
+MapTextureCache.updateTexture((int) centerX, (int) centerZ);
+MapTextureCache.drawMap(ctx, midX, midY, mapRight, height, centerX, centerZ, zoom);
 renderPolyline(ctx, MapStorage.data.trail, midX, midY, mapRight, 0x55FFFFFF, 1);
 renderPolyline(ctx, MapStorage.data.farmRoute, midX, midY, mapRight, themeFull, 3);
 int px = (int) (midX + (client.player.getX() - centerX) * zoom);
@@ -969,7 +938,7 @@ nameField = new TextFieldWidget(textRenderer, cx - 105, cy - 22, 210, 20, Text.l
 nameField.setPlaceholder(Text.literal("Например: Сундук у бархана"));
 addDrawableChild(nameField);
 setInitialFocus(nameField);
-dialogButtons = new DialogButton[] {
+dialogButtons = new DialogButton[]{
 new DialogButton(cx - 105, cy + 8, 66, 22, "Сундук", 0xFFFACC15, () -> saveMark("CHEST")),
 new DialogButton(cx - 33, cy + 8, 66, 22, "Ферма", 0xFF4ADE80, () -> saveMark("FARM")),
 new DialogButton(cx + 39, cy + 8, 66, 22, "Точка", 0xFF22D3EE, () -> saveMark("POINT"))
